@@ -207,6 +207,10 @@ def parse_mobile(html: str, source_file: str = "") -> list[dict]:
     rows: list[dict] = []
     for m in re.finditer(r"<article\b[^>]*listingContentBox[^>]*>(.*?)</article>", html, re.S):
         body = m.group(1)
+        # Promoted "eyeCatcher" ads ignore the radius filter and are often far
+        # outside the searched area, so they are not part of the result list.
+        if "eyeCatcher" in body:
+            continue
         link = _first(r'href="(https://suchen\.mobile\.de/fahrzeuge/details\.html\?id=\d+)', body)
         ext_id = _first(r"\?id=(\d+)", link) if link else ""
         title = _first(r'class="[^"]*titleCardView[^"]*"[^>]*>(.*?)</span>', body)

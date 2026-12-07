@@ -54,6 +54,16 @@ TEMPLATE = r"""<!doctype html>
   .toggles{display:flex;flex-wrap:wrap;gap:14px;align-items:center;font-size:13.5px;color:#344054}
   .toggles label{display:inline-flex;gap:7px;align-items:center;cursor:pointer}
   .toggles input{accent-color:var(--accent)}
+  .source-switch{position:relative;display:flex;width:100%;max-width:260px;padding:3px;border:1px solid var(--line);
+    border-radius:999px;background:#f2f4f7;user-select:none}
+  .source-switch .thumb{position:absolute;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);border-radius:999px;
+    background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.12);transition:transform .18s ease}
+  .source-switch.online .thumb{transform:translateX(100%)}
+  .source-switch .seg{position:relative;z-index:1;flex:1 1 0;border:0;background:transparent;padding:6px 10px;
+    border-radius:999px;font:inherit;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;transition:color .12s}
+  .source-switch .seg.active{color:var(--accent)}
+  .source-switch .seg:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  .source-hint{font-size:12px;color:var(--muted);margin-top:6px}
   .btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font:inherit;
     font-size:13px;cursor:pointer;color:#344054}
   .btn:hover{background:#f2f4f7}
@@ -132,7 +142,7 @@ const pct = n => (n==null||isNaN(n)) ? '–' : n.toFixed(2).replace('.',',');
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const state = {
-  models:new Set(), portals:new Set(), seller:new Set(), source:'beide',
+  models:new Set(), portals:new Set(), fuel:new Set(), seller:new Set(), source:'lokal',
   yMin:null, yMax:null, priceMax:null, kmMax:null,
   logY:false, trend:true, noOutliers:false, hideDup:true, hideDamaged:true, sort:{key:'price_eur',dir:1}
 };
@@ -173,20 +183,17 @@ function outliersRemoved(rows){
 }
 function matchesSource(r){
   const origins = r.origins || r.origin || '';
-  if(state.source==='manuell') return origins.includes('manuell');
-  if(state.source==='auto') return origins.includes('auto');
-  return true;
+  return state.source==='lokal' ? origins.includes('manuell') : origins.includes('auto');
 }
 function sourceLabel(){
-  return state.source==='manuell' ? 'nur deine Snapshots'
-       : state.source==='auto' ? 'nur meine Abrufe'
-       : 'alle Quellen';
+  return state.source==='lokal' ? 'lokal' : 'online';
 }
 function filtered(){
   let rows = ROWS.filter(r =>
     matchesSource(r) &&
     state.models.has(r.model_group) &&
     state.portals.has(r.portal) &&
+    (!r.fuel || state.fuel.has(r.fuel)) &&
     (r.seller_type==null || state.seller.has(r.seller_type)) &&
     (r.price_eur!=null && r.price_eur>0 && r.price_eur<=state.priceMax) &&
     (r.km!=null && r.km<=state.kmMax) &&
@@ -202,9 +209,11 @@ function filtered(){
 function initFilters(){
   const models = [...new Set(ROWS.map(r=>r.model_group))].sort();
   const portals = [...new Set(ROWS.map(r=>r.portal))].sort();
+  const fuels = [...new Set(ROWS.map(r=>r.fuel).filter(Boolean))].sort();
   const sellers = [...new Set(ROWS.map(r=>r.seller_type).filter(Boolean))];
   const ys = years();
-  models.forEach(m=>state.models.add(m)); portals.forEach(p=>state.portals.add(p)); sellers.forEach(s=>state.seller.add(s));
+  models.forEach(m=>state.models.add(m)); portals.forEach(p=>state.portals.add(p));
+  fuels.forEach(f=>state.fuel.add(f)); sellers.forEach(s=>state.seller.add(s));
   state.yMin = DEFAULTS.year_min ?? ys[0];
   state.yMax = ys[ys.length-1];
   state.priceMax = DEFAULTS.price_max ?? (Math.ceil(Math.max(...ROWS.map(r=>r.price_eur||0))/1000)*1000 || 100000);
@@ -214,7 +223,8 @@ function initFilters(){
   box.innerHTML = '';
   box.appendChild(field('Modell', chips(models, state.models, 'model')));
   box.appendChild(field('Portal', chips(portals, state.portals, 'portal')));
-  box.appendChild(field('Datenquelle', sourceSelect()));
+  box.appendChild(field('Kraftstoff', chips(fuels, state.fuel, 'fuel')));
+  box.appendChild(field('Datenquelle', el('div',{},[sourceSwitch(), sourceHint()])));
   box.appendChild(field('Verkäufer', chips(sellers, state.seller, 'seller')));
   box.appendChild(field('Erstzulassung', el('div',{class:'row2'},[
     select(ys, state.yMin, v=>{state.yMin=v; render();}, 'von'),
@@ -243,16 +253,38 @@ function chips(values, set, kind){
   }
   return wrap;
 }
-function sourceSelect(){
-  const s = el('select');
-  const options = [['beide','Beide Quellen'],['manuell','Nur deine Snapshots'],['auto','Nur meine Abrufe']];
-  for(const [value, label] of options){
-    const o = el('option',{value},[label]);
-    if(value===state.source) o.selected = true;
-    s.appendChild(o);
+function sourceSwitch(){
+  const wrap = el('div',{class:'source-switch'+(state.source==='online'?' online':''), role:'radiogroup', 'aria-label':'Datenquelle'},[
+    el('div',{class:'thumb'})
+  ]);
+  for(const [value, label] of [['lokal','Lokal'],['online','Online']]){
+    const btn = el('button',{type:'button', class:'seg'+(state.source===value?' active':''), role:'radio',
+      'aria-checked': state.source===value ? 'true' : 'false'},[label]);
+    btn.addEventListener('click', ()=>{
+      if(state.source===value) return;
+      state.source = value;
+      wrap.classList.toggle('online', value==='online');
+      wrap.querySelectorAll('.seg').forEach(b=>{
+        const on = b.dataset.value===value;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+      });
+      updateSourceHint();
+      render();
+    });
+    btn.dataset.value = value;
+    wrap.appendChild(btn);
   }
-  s.addEventListener('change', ()=>{ state.source = s.value; render(); });
-  return s;
+  return wrap;
+}
+function sourceHint(){
+  const hint = el('div',{class:'source-hint', id:'sourceHint'});
+  hint.textContent = state.source==='lokal' ? 'gespeicherte Seiten (MHTML)' : 'eigene Abrufe (HTML)';
+  return hint;
+}
+function updateSourceHint(){
+  const hint = document.getElementById('sourceHint');
+  if(hint) hint.textContent = state.source==='lokal' ? 'gespeicherte Seiten (MHTML)' : 'eigene Abrufe (HTML)';
 }
 function select(values, current, onChange, placeholder){
   const s = el('select');
@@ -417,7 +449,7 @@ function renderFacets(rows){
     Plotly.react(id, traces, layout, plotConfig());
     const elMeta = document.getElementById(id+'-meta');
     if(elMeta) elMeta.textContent = list.length+' Inserate · Median '+eur(median(list.map(r=>r.price_eur))) +
-      ' · Median '+num(median(list.map(r=>r.km)))+' km';
+      ' · Median '+num(Math.round(median(list.map(r=>r.km))))+' km';
     div.onplotly_click = null;
     div.removeAllListeners && div.removeAllListeners('plotly_click');
     div.on('plotly_click', ev => {
@@ -444,7 +476,7 @@ function renderKpis(rows){
   const items = [
     ['Inserate', num(rows.length), hidden.length ? hidden.join(' · ')+' ausgeblendet' : 'in der aktuellen Auswahl'],
     ['Median Preis', eur(median(prices)), 'Preisspanne '+eur(Math.min(...prices))+' – '+eur(Math.max(...prices))],
-    ['Median km', num(median(kms)), 'Spanne '+num(Math.min(...kms))+' – '+num(Math.max(...kms))],
+    ['Median km', num(Math.round(median(kms))), 'Spanne '+num(Math.min(...kms))+' – '+num(Math.max(...kms))],
     ['Median Baujahr', median(ys)!=null ? String(Math.round(median(ys))) : '–', 'älter → günstiger'],
     ['km pro Jahr', num(Math.round(median(perYear))), 'Median der Fahrleistung'],
     ['Preisabschlag je 10.000 km', slope!=null ? '−'+eur(Math.abs(slope)*10000) : '–', 'Steigung der Trendlinie']
@@ -472,7 +504,7 @@ function renderStats(rows){
       el('td',{},[model]),
       el('td',{class:'num'},[num(list.length)]),
       el('td',{class:'num'},[eur(median(list.map(r=>r.price_eur)))]),
-      el('td',{class:'num'},[num(median(list.map(r=>r.km)))]),
+      el('td',{class:'num'},[num(Math.round(median(list.map(r=>r.km))))]),
       el('td',{class:'num'},[median(list.map(r=>r.ez_year))!=null?String(Math.round(median(list.map(r=>r.ez_year)))):'–']),
       el('td',{class:'num'},[num(Math.round(median(kmy)))]),
       el('td',{class:'num'},[fit?'−'+eur(Math.abs(fit.slope)*10000):'–']),
@@ -494,9 +526,9 @@ function conditionTag(condition){
 }
 function originLabel(r){
   const o = r.origins || r.origin || '';
-  if(o.includes('manuell') && o.includes('auto')) return 'deine Seite + Abruf';
-  if(o.includes('manuell')) return 'deine Seite';
-  return 'Abruf';
+  if(o.includes('manuell') && o.includes('auto')) return 'lokal + online';
+  if(o.includes('manuell')) return 'lokal';
+  return 'online';
 }
 function renderListings(rows){
   const table = document.getElementById('listings');
