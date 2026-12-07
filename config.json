@@ -1,0 +1,8 @@
+{
+  "models": ["VW Touran", "VW Sharan", "Seat Alhambra"],
+  "year_min": 2019,
+  "km_max": 125000,
+  "price_max": 25000,
+  "location": "40878 Ratingen",
+  "radius_km": 150
+}

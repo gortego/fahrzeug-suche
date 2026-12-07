@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# generated data / artifacts
+data/listings.csv
+data/listings.tmp
+data/raw/
+dashboard.html
+
+# raw captures are large; keep them locally only
+snapshots/
