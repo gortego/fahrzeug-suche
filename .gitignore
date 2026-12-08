@@ -6,7 +6,7 @@ __pycache__/
 data/listings.csv
 data/listings.tmp
 data/raw/
-dashboard.html
+index.html
 
 # raw captures are large; keep them locally only
 snapshots/

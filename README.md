@@ -7,7 +7,7 @@ Originalangebot.
 
 Die Daten stammen aus gespeicherten Ergebnis-Listenseiten von **AutoScout24** und
 **mobile.de**. Alles läuft mit der Python-Standardbibliothek; das Ergebnis ist eine
-einzige, in sich geschlossene `dashboard.html` (Plotly ist eingebettet, funktioniert
+einzige, in sich geschlossene `index.html` (Plotly ist eingebettet, funktioniert
 per Doppelklick ohne Server und ohne Internet).
 
 ## Schnellstart
@@ -18,7 +18,7 @@ per Doppelklick ohne Server und ohne Internet).
 py -m fahrzeug import
 # 3. Dashboard bauen
 py -m fahrzeug build
-# 4. dashboard.html doppelklicken
+# 4. index.html doppelklicken
 ```
 
 Weitere Befehle:
@@ -41,7 +41,7 @@ py -m fahrzeug import --dir snapshots\20261207 --data data\listings.csv
 | `config.json` | Modelle und Voreinstellungen für Filter |
 | `snapshots/<datum>/` | gespeicherte Listenseiten (Rohdaten) |
 | `data/listings.csv` | normalisierte Inserate (wird aus den Snapshots erzeugt) |
-| `dashboard.html` | erzeugtes Dashboard (eine Datei, ~5 MB) |
+| `index.html` | erzeugtes Dashboard (eine Datei, ~5 MB) |
 | `tools/probe_mhtml.py` | Debug-Hilfe zum Inspizieren von MHTML-Dateien |
 
 ## Filter und Datenstand
@@ -109,7 +109,7 @@ py fahrzeug/ingest_server.py --port 8765
 
 Zum Ansehen des gebauten Dashboards reicht ein statischer Server, z. B.
 `py -m http.server 8777` im Projektordner, oder einfach ein Doppelklick auf
-`dashboard.html`.
+`index.html`.
 
 ## Hinweise zur Aussagekraft
 

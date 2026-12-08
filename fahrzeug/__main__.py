@@ -149,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("build", help="HTML-Dashboard erzeugen")
     p.add_argument("--data", default=str(DEFAULT_DATA))
-    p.add_argument("--out", default=str(ROOT / "dashboard.html"))
+    p.add_argument("--out", default=str(ROOT / "index.html"))
     p.add_argument("--plotly", default=str(ROOT / "assets" / "plotly.min.js"))
     p.add_argument("--locale", default=str(ROOT / "assets" / "plotly-locale-de.js"))
     p.set_defaults(func=cmd_build)
