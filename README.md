@@ -51,12 +51,21 @@ Die Suche wurde mit folgenden Kriterien gespeichert (siehe `config.json`):
 - Erstzulassung ab **2019**
 - maximal **125.000 km**
 - maximal **25.000 €**
-- Standort **40878 Ratingen**, **150 km** Radius (AutoScout24; mobile.de wurde
-  bundesweit abgefragt, weil die Portalsuche den Radius nicht zuverlässig anwendet)
+- Standort **40878 Ratingen**, **150 km** Radius (AutoScout24 und mobile.de; bei
+  mobile.de nur mit Koordinaten-Parameter `ll=51.29686,6.84708` zusammen mit
+  `zip=40878&rd=150` wirksam)
 - keine beschädigten Fahrzeuge (bei AutoScout24 über `damaged_listing=exclude`)
 
 Das Dashboard startet mit denselben Grenzen. Über die Filterleiste lassen sich
-Modell, Portal, Verkäufertyp, Baujahr, Preis und Kilometerstand frei einstellen.
+Modell, Portal, Kraftstoff, Verkäufertyp, Baujahr, Preis und Kilometerstand frei
+einstellen. Der Umschalter **Lokal / Online** trennt selbst gespeicherte Seiten
+(MHTML) von den automatisch abgerufenen HTML-Snapshots; es wird immer genau eine
+Quelle angezeigt.
+
+Der Datenstand steht in der Kopfzeile („Datenbank: …“) und im Fußbereich
+(„Datenbank zuletzt aktualisiert“ plus Erzeugungszeitpunkt der Ansicht). Beim
+Öffnen der Datei werden keine neuen Daten geladen – dafür `import` und `build`
+erneut ausführen.
 
 ## Dubletten
 

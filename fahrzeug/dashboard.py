@@ -7,7 +7,7 @@ offline and can be sent to someone else.
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -76,6 +76,8 @@ TEMPLATE = r"""<!doctype html>
   h2 .hint{font-weight:400;color:var(--muted);font-size:13px;margin-left:8px}
   .chart{padding:6px 6px 0}
   .facets{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:12px}
+  .histgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:12px}
+  .histgrid .chart{padding:4px 4px 0}
   .facet{padding:10px 8px 0}
   .facet h3{font-size:13.5px;margin:2px 8px 0;font-weight:650}
   .facet .meta{font-size:12px;color:var(--muted);margin:0 8px 2px}
@@ -87,6 +89,15 @@ TEMPLATE = r"""<!doctype html>
   tbody tr:hover{background:#fafbfc}
   .tablewrap{max-height:520px;overflow:auto;border-radius:0 0 14px 14px}
   a{color:var(--accent);text-decoration:none}
+  .spec-table{font-size:13px}
+  .spec-table th{position:static;cursor:default;white-space:normal}
+  .spec-table td{vertical-align:top}
+  .spec-table td.model{font-weight:650;background:#fbfcfd;white-space:nowrap}
+  .spec-table td.model .gen{display:block;font-weight:400;font-size:11.5px;color:var(--muted);margin-top:2px}
+  .spec-table td.dim{white-space:nowrap;font-variant-numeric:tabular-nums}
+  .spec-table td.cons{white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right}
+  .spec-table tr.group-start td{border-top:2px solid var(--line)}
+  .spec-note{font-size:12px;color:var(--muted);margin:10px 2px 0;line-height:1.55}
   a:hover{text-decoration:underline}
   .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;background:#eef2f6;color:#475467;
     font-weight:600;white-space:nowrap}
@@ -114,6 +125,13 @@ TEMPLATE = r"""<!doctype html>
   <h2>Pro Modell<span class="hint">Farbe = Erstzulassung</span></h2>
   <section class="facets" id="facets"></section>
 
+  <h2>Verteilungen im Vergleich<span class="hint">Anteil je Modell, gleiche Skala</span></h2>
+  <section class="histgrid" id="histograms">
+    <div class="panel chart"><div id="histPrice" style="height:300px"></div></div>
+    <div class="panel chart"><div id="histKm" style="height:300px"></div></div>
+    <div class="panel chart"><div id="histYear" style="height:300px"></div></div>
+  </section>
+
   <h2>Kennzahlen pro Modell</h2>
   <section class="panel" style="overflow:hidden">
     <table id="stats"><thead></thead><tbody></tbody></table>
@@ -123,6 +141,9 @@ TEMPLATE = r"""<!doctype html>
   <section class="panel">
     <div class="tablewrap"><table id="listings"><thead></thead><tbody></tbody></table></div>
   </section>
+
+  <h2>Technische Daten im Vergleich<span class="hint">Herstellerangaben, gerundet</span></h2>
+  <!--__SPECS__-->
 </main>
 <footer id="footer"></footer>
 <script>/*__PLOTLY__*/</script>
@@ -130,9 +151,16 @@ TEMPLATE = r"""<!doctype html>
 const ROWS = /*__ROWS__*/[];
 const DEFAULTS = /*__DEFAULTS__*/{};
 const TODAY = new Date('/*__TODAY__*/T00:00:00');
+const DB_UPDATED = /*__UPDATED__*/null;
+const BUILT_AT = /*__BUILT__*/null;
 const PALETTE = ['#0b6e4f','#1d4ed8','#b45309','#9d174d','#0e7490','#5b21b6','#4d7c0f','#9a3412','#334155','#be123c'];
 const CPAL = {'Guter Preis':'great','Fairer Preis':'fair','Erhöhter Preis':'high'};
 
+const fmtWhen = iso => {
+  if(!iso) return '–';
+  const d = new Date(iso);
+  return isNaN(d) ? '–' : d.toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short'});
+};
 const eur = n => (n==null||isNaN(n)) ? '–' : new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(n);
 const num = n => (n==null||isNaN(n)) ? '–' : new Intl.NumberFormat('de-DE').format(n);
 const dateShort = d => d==null ? '–' : (d.month ? String(d.month).padStart(2,'0')+'/'+d.year : String(d.year));
@@ -142,7 +170,7 @@ const pct = n => (n==null||isNaN(n)) ? '–' : n.toFixed(2).replace('.',',');
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const state = {
-  models:new Set(), portals:new Set(), fuel:new Set(), seller:new Set(), source:'lokal',
+  models:new Set(), portals:new Set(), fuel:new Set(), seller:new Set(), source:'online',
   yMin:null, yMax:null, priceMax:null, kmMax:null,
   logY:false, trend:true, noOutliers:false, hideDup:true, hideDamaged:true, sort:{key:'price_eur',dir:1}
 };
@@ -401,9 +429,11 @@ function renderCombined(rows){
   const layout = baseLayout();
   layout.legend.y = -0.22;
   Plotly.react('chartAll', traces, layout, plotConfig());
-  document.getElementById('chartAll').on('plotly_click', ev => {
+  const div = document.getElementById('chartAll');
+  div.removeAllListeners && div.removeAllListeners('plotly_click');
+  div.on('plotly_click', ev => {
     const url = ev.points && ev.points[0] && ev.points[0].customdata;
-    if(url) window.open(url,'_blank');
+    if(url) window.open(url,'_blank','noopener');
   });
 }
 
@@ -454,8 +484,45 @@ function renderFacets(rows){
     div.removeAllListeners && div.removeAllListeners('plotly_click');
     div.on('plotly_click', ev => {
       const url = ev.points && ev.points[0] && ev.points[0].customdata;
-      if(url) window.open(url,'_blank');
+      if(url) window.open(url,'_blank','noopener');
     });
+  }
+}
+
+function histTrace(list, name, color, key, bin){
+  return {
+    type:'histogram', name,
+    x:list.map(r=>r[key]).filter(v=>v!=null),
+    marker:{color, line:{width:0}}, opacity:.5,
+    histnorm:'percent', xbins:{size:bin},
+    hovertemplate:'%{y:.1f} %<extra>'+name+'</extra>'
+  };
+}
+function renderHists(rows){
+  const groups = Object.entries(groupBy(rows)).sort((a,b)=>a[0].localeCompare(b[0],'de'));
+  const confs = [
+    {id:'histPrice', key:'price_eur', bin:1000, title:'Preis',
+      tick:{tickprefix:'', tickformat:',d', ticksuffix:' €'}, hover:',d', legend:true},
+    {id:'histKm', key:'km', bin:10000, title:'Kilometerstand',
+      tick:{tickformat:',d', ticksuffix:' km'}, hover:',d', legend:false},
+    {id:'histYear', key:'ez_year', bin:1, title:'Erstzulassung',
+      tick:{tickformat:'d', dtick:1}, hover:'d', legend:false}
+  ];
+  for(const c of confs){
+    const traces = groups
+      .map(([model,list],i)=>histTrace(list, model, PALETTE[i%PALETTE.length], c.key, c.bin))
+      .filter(t=>t.x.length);
+    const layout = baseLayout();
+    layout.xaxis = Object.assign({title:{text:c.title,font:{size:12}}, gridcolor:'#eef1f4',
+      zeroline:false, hoverformat:c.hover}, c.tick);
+    layout.yaxis = {title:{text:'Anteil',font:{size:12}}, ticksuffix:' %', rangemode:'tozero',
+      gridcolor:'#eef1f4', zeroline:false};
+    layout.barmode = 'overlay';
+    layout.bargap = 0.02;
+    layout.margin = {l:54,r:12,t:8,b:54};
+    layout.showlegend = c.legend;
+    layout.legend = {orientation:'h', y:-0.34, x:0, font:{size:11}};
+    Plotly.react(c.id, traces, layout, plotConfig());
   }
 }
 
@@ -587,17 +654,22 @@ function renderListings(rows){
 function render(){
   const rows = filtered();
   document.getElementById('banner').innerHTML = '';
-  renderKpis(rows); renderCombined(rows); renderFacets(rows); renderStats(rows); renderListings(rows);
+  renderKpis(rows); renderCombined(rows); renderFacets(rows); renderHists(rows); renderStats(rows); renderListings(rows);
   const srcTotal = ROWS.filter(matchesSource).length;
   document.getElementById('subtitle').textContent =
-    rows.length+' Inserate in der Auswahl · '+srcTotal+' in dieser Quelle ('+ROWS.length+' gesamt) · Stand '+
-    TODAY.toLocaleDateString('de-DE')+' · '+sourceLabel()+' · Modelle: '+
+    rows.length+' Inserate in der Auswahl · '+srcTotal+' in dieser Quelle ('+ROWS.length+' gesamt) · '+
+    'Datenbank: '+fmtWhen(DB_UPDATED)+' · '+sourceLabel()+' · Modelle: '+
     [...new Set(ROWS.map(r=>r.model_group))].join(', ');
+  const foot = document.getElementById('footer');
+  foot.textContent = 'Datenbank zuletzt aktualisiert: '+fmtWhen(DB_UPDATED)+
+    ' · Ansicht erzeugt: '+fmtWhen(BUILT_AT)+
+    ' · Offline-Datei: beim Öffnen werden keine neuen Daten geladen.';
 }
 
 initFilters();
 render();
 window.addEventListener('resize', ()=>{ Plotly.Plots.resize('chartAll');
+  ['histPrice','histKm','histYear'].forEach(id=>{ try{Plotly.Plots.resize(id);}catch(e){} });
   document.querySelectorAll('#facets div[id^=facet-]').forEach(d=>{ try{Plotly.Plots.resize(d.id);}catch(e){} }); });
 </script>
 </body>
@@ -605,8 +677,124 @@ window.addEventListener('resize', ()=>{ Plotly.Plots.resize('chartAll');
 """
 
 
+# Reference data for the model comparison at the end of the dashboard.
+# Dimensions are the facelift versions; consumption is the combined
+# manufacturer figure (NEFZ/WLTP, rounded), dependent on tyres and equipment.
+VEHICLE_SPECS = [
+    {
+        "model": "VW Touran",
+        "generation": "5T (2015–2023), 5–7 Sitze",
+        "size": "4.527 × 1.829 × 1.674",
+        "wheelbase": "2.791",
+        "row2": "ca. 1.500",
+        "trunk": "137 / 743 / 1.857",
+        "combos": [
+            ("1.2 TSI", "6-Gang", "110 PS", "6,0–6,3"),
+            ("1.0 TSI", "6-Gang", "116 PS", "5,9–6,4"),
+            ("1.4 TSI", "6-Gang", "150 PS", "6,2–6,6"),
+            ("1.4 TSI", "6-Gang DSG", "150 PS", "6,3–6,7"),
+            ("1.5 TSI", "6-Gang", "150 PS", "6,3–6,6"),
+            ("1.5 TSI", "7-Gang DSG", "150 PS", "6,4–6,8"),
+            ("2.0 TDI", "6-Gang", "122 PS", "4,9–5,3"),
+            ("2.0 TDI", "6-Gang", "150 PS", "5,0–5,4"),
+            ("2.0 TDI", "7-Gang DSG", "150 PS", "5,2–5,9"),
+            ("2.0 TDI", "7-Gang DSG", "190 PS", "5,7–6,1"),
+        ],
+    },
+    {
+        "model": "VW Sharan",
+        "generation": "7N (2010–2022), 5–7 Sitze",
+        "size": "4.854 × 1.904 × 1.720",
+        "wheelbase": "2.920",
+        "row2": "ca. 1.570",
+        "trunk": "300 / 955 / 2.430",
+        "combos": [
+            ("1.4 TSI", "6-Gang", "150 PS", "7,0–7,4"),
+            ("1.4 TSI", "6-Gang DSG", "150 PS", "7,2–7,6"),
+            ("1.8 TSI", "6-Gang", "160 PS", "7,6–8,0"),
+            ("1.8 TSI", "6-Gang DSG", "160 PS", "7,8–8,2"),
+            ("2.0 TSI", "6-Gang DSG", "200 PS", "8,3–8,7"),
+            ("2.0 TSI", "6-Gang DSG", "220 PS", "8,2–8,6"),
+            ("2.0 TDI", "6-Gang", "115 PS", "5,2–5,6"),
+            ("2.0 TDI", "6-Gang", "140 PS", "5,6–6,0"),
+            ("2.0 TDI", "6-Gang", "150 PS", "5,4–5,8"),
+            ("2.0 TDI", "6-Gang DSG", "150 PS", "5,7–6,1"),
+            ("2.0 TDI", "6-Gang DSG", "177 PS", "6,0–6,4"),
+            ("2.0 TDI", "6-Gang DSG", "184 PS", "6,1–6,5"),
+        ],
+    },
+    {
+        "model": "Seat Alhambra",
+        "generation": "7N (2010–2020), 5–7 Sitze",
+        "size": "4.854 × 1.904 × 1.720",
+        "wheelbase": "2.920",
+        "row2": "ca. 1.570",
+        "trunk": "267 / 955 / 2.430",
+        "combos": [
+            ("1.4 TSI", "6-Gang", "150 PS", "7,0–7,4"),
+            ("1.4 TSI", "6-Gang DSG", "150 PS", "7,2–7,6"),
+            ("1.8 TSI", "6-Gang", "160 PS", "7,6–8,0"),
+            ("1.8 TSI", "6-Gang DSG", "160 PS", "7,8–8,2"),
+            ("2.0 TSI", "6-Gang DSG", "200 PS", "8,3–8,7"),
+            ("2.0 TSI", "6-Gang DSG", "220 PS", "8,2–8,6"),
+            ("2.0 TDI", "6-Gang", "115 PS", "5,2–5,6"),
+            ("2.0 TDI", "6-Gang", "140 PS", "5,6–6,0"),
+            ("2.0 TDI", "6-Gang", "150 PS", "5,4–5,8"),
+            ("2.0 TDI", "6-Gang DSG", "150 PS", "5,7–6,1"),
+            ("2.0 TDI", "6-Gang DSG", "177 PS", "6,0–6,4"),
+            ("2.0 TDI", "6-Gang DSG", "184 PS", "6,1–6,5"),
+        ],
+    },
+]
+
+
+def _specs_html() -> str:
+    """Render the static spec comparison table (no JS needed)."""
+    from html import escape
+
+    head = (
+        "<tr><th>Modell</th><th>L × B × H (mm)</th><th>Radstand (mm)</th>"
+        "<th>Breite 2. Reihe (ca., mm)</th><th>Kofferraum 7 / 5 / max (l)</th>"
+        "<th>Motor</th><th>Getriebe</th><th>Leistung</th>"
+        '<th style="text-align:right">Verbrauch komb. (l/100 km)</th></tr>'
+    )
+    body: list[str] = []
+    for spec in VEHICLE_SPECS:
+        combos = spec["combos"]
+        span = len(combos)
+        for i, (engine, gearbox, power, consumption) in enumerate(combos):
+            cls = ' class="group-start"' if i == 0 else ""
+            row = [f"<tr{cls}>"]
+            if i == 0:
+                model = (
+                    f'<td class="model" rowspan="{span}">{escape(spec["model"])}'
+                    f'<span class="gen">{escape(spec["generation"])}</span></td>'
+                    f'<td class="dim" rowspan="{span}">{escape(spec["size"])}</td>'
+                    f'<td class="dim" rowspan="{span}">{escape(spec["wheelbase"])}</td>'
+                    f'<td class="dim" rowspan="{span}">{escape(spec["row2"])}</td>'
+                    f'<td class="dim" rowspan="{span}">{escape(spec["trunk"])}</td>'
+                )
+                row.append(model)
+            row.append(f"<td>{escape(engine)}</td><td>{escape(gearbox)}</td>"
+                       f"<td>{escape(power)}</td>"
+                       f'<td class="cons">{escape(consumption)}</td></tr>')
+            body.append("".join(row))
+    return (
+        '<section class="panel" style="overflow:auto">'
+        '<table class="spec-table"><thead>' + head + "</thead><tbody>"
+        + "".join(body) + "</tbody></table></section>"
+        '<p class="spec-note">Abmessungen und Kofferraumvolumen der jeweils letzten '
+        "Baureihe; Kofferraum bei 7 Sitzen / umgelegter 3. Reihe (5 Sitze) / maximal. "
+        "Verbrauch als kombinierter Herstellerwert (NEFZ bzw. WLTP, gerundet). "
+        "Reale Verbräuche hängen von Beladung, Fahrprofil, Bereifung und Ausstattung ab. "
+        "Die Innenbreite der 2. Reihe ist ein gerundeter Richtwert aus Vergleichstests."
+        "</p>"
+    )
+
+
 def build(rows: list[dict], out: Path, plotly_js: Path | None = None,
-          defaults: dict | None = None, locale_js: Path | None = None) -> Path:
+          defaults: dict | None = None, locale_js: Path | None = None,
+          db_updated: datetime | None = None) -> Path:
     plotly = ""
     if plotly_js and plotly_js.exists():
         plotly = plotly_js.read_text(encoding="utf-8", errors="replace")
@@ -616,11 +804,16 @@ def build(rows: list[dict], out: Path, plotly_js: Path | None = None,
         plotly += "\n" + locale_js.read_text(encoding="utf-8", errors="replace")
 
     payload = json.dumps(rows, ensure_ascii=False, default=str)
+    updated = (db_updated or datetime.now()).replace(microsecond=0).isoformat()
+    built = datetime.now().replace(microsecond=0).isoformat()
     html = (
         TEMPLATE.replace("/*__PLOTLY__*/", plotly)
         .replace("/*__ROWS__*/[]", payload)
         .replace("/*__DEFAULTS__*/{}", json.dumps(defaults or {}, ensure_ascii=False))
         .replace("/*__TODAY__*/", date.today().isoformat())
+        .replace("/*__UPDATED__*/null", json.dumps(updated))
+        .replace("/*__BUILT__*/null", json.dumps(built))
+        .replace("<!--__SPECS__-->", _specs_html())
     )
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html, encoding="utf-8")

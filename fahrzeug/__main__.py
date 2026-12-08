@@ -6,6 +6,7 @@ import argparse
 import json
 import statistics
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from . import dashboard, snapshots, store
@@ -65,7 +66,8 @@ def cmd_build(args: argparse.Namespace) -> int:
     if cfg_path.exists():
         defaults = json.loads(cfg_path.read_text(encoding="utf-8"))
     out = dashboard.build(
-        rows, Path(args.out), Path(args.plotly), defaults, Path(args.locale)
+        rows, Path(args.out), Path(args.plotly), defaults, Path(args.locale),
+        db_updated=datetime.fromtimestamp(data.stat().st_mtime),
     )
     size = out.stat().st_size / 1024 / 1024
     print(f"{len(rows)} Inserate -> {out} ({size:.1f} MB)")

@@ -149,6 +149,10 @@ def parse_as24(html: str, source_file: str = "") -> list[dict]:
         if lm:
             link = lm.group(1)
         ext_id = a.get("data-guid") or (link.rsplit("-", 1)[-1] if link else "")
+        # Snapshots often lack the listing href (it is rendered client-side),
+        # but AutoScout24 resolves /angebote/<guid> to the canonical detail page.
+        if not link and a.get("data-guid"):
+            link = f"https://www.autoscout24.de/angebote/{a['data-guid']}"
 
         title = _first(r'ListItemTitle_title__[\w]+\s*"[^>]*>(.*?)</span>', body)
         subtitle = _first(r'ListItemTitle_subtitle__[\w]+\s*"[^>]*>(.*?)</span>', body)
