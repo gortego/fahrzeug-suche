@@ -58,9 +58,10 @@ Die Suche wurde mit folgenden Kriterien gespeichert (siehe `config.json`):
 
 Das Dashboard startet mit denselben Grenzen. Über die Filterleiste lassen sich
 Modell, Portal, Kraftstoff, Sitzanzahl, Verkäufertyp, Baujahr, Preis und
-Kilometerstand frei einstellen. Angezeigt werden ausschließlich die automatisch
-abgerufenen Online-Seiten; lokal gespeicherte MHTML-Seiten werden zwar weiterhin
-importiert, aber nicht mehr in der Ansicht verwendet.
+Kilometerstand frei einstellen. Voreingestellt sind **7-Sitzer** und **Benzin**.
+Angezeigt werden ausschließlich die automatisch abgerufenen Online-Seiten;
+lokal gespeicherte MHTML-Seiten werden zwar weiterhin importiert, aber nicht
+mehr in der Ansicht verwendet.
 
 Der Datenstand steht in der Kopfzeile („Datenbank: …“) und im Fußbereich
 („Datenbank zuletzt aktualisiert“ plus Erzeugungszeitpunkt der Ansicht). Beim
@@ -119,4 +120,7 @@ Zum Ansehen des gebauten Dashboards reicht ein statischer Server, z. B.
 - AutoScout24 ist auf 150 km um Ratingen begrenzt, mobile.de bundesweit. Die
   Portale sind daher nicht deckungsgleich; das Portal-Filter zeigt die Unterschiede.
 - Die Trendlinie ist eine einfache OLS-Regression je Modell. Sie beschreibt den
-  beobachteten Markt, keine Wertprognose.
+  beobachteten Markt, keine Wertprognose. Der KPI „Preisabschlag je 10.000 km“
+  ist die gemeinsame Steigung dieser Regressionen (ein Achsenabschnitt je
+  Modell); dadurch dominieren modelstarke Daten den Wert, und die Spanne der
+  Einzelsteigungen steht als Hinweis darunter.

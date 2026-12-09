@@ -172,11 +172,12 @@ const dateShort = d => d==null ? '–' : (d.month ? String(d.month).padStart(2,'
 const median = a => { if(!a.length) return null; const s=[...a].sort((x,y)=>x-y); const i=Math.floor(s.length/2);
   return s.length%2 ? s[i] : (s[i-1]+s[i])/2; };
 const pct = n => (n==null||isNaN(n)) ? '–' : n.toFixed(2).replace('.',',');
+const signedEur = n => (n==null||isNaN(n)) ? '–' : (n<0?'−':'+')+eur(Math.abs(n));
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const state = {
   models:new Set(), portals:new Set(), fuel:new Set(), seller:new Set(),
-  seats:new Set(['7','5']), source:'online',
+  seats:new Set(['7']), source:'online',
   yMin:null, yMax:null, priceMax:null, kmMax:null,
   logY:false, trend:true, noOutliers:false, hideDup:true, hideDamaged:true, sort:{key:'price_eur',dir:1}
 };
@@ -199,6 +200,20 @@ function ols(points){
   const ssRes = points.reduce((acc,[x,y])=>acc+(y-(slope*x+intercept))**2, 0);
   const r2 = ssTot > 0 ? 1 - ssRes/ssTot : 0;
   return {slope, intercept, r2, n};
+}
+// Slope of a price-vs-km regression with one intercept per model. Working with
+// within-model deviations keeps the different price levels from distorting the
+// mileage effect and weights each model by the data it actually contributes.
+function pooledSlope(rows){
+  let sxx=0, sxy=0;
+  for(const list of Object.values(groupBy(rows))){
+    const pts = list.filter(r=>r.km!=null && r.price_eur!=null).map(r=>[r.km, r.price_eur]);
+    if(pts.length < 2) continue;
+    const mx = pts.reduce((s,p)=>s+p[0],0)/pts.length;
+    const my = pts.reduce((s,p)=>s+p[1],0)/pts.length;
+    for(const [x,y] of pts){ const dx=x-mx; sxx += dx*dx; sxy += dx*(y-my); }
+  }
+  return sxx ? sxy/sxx : null;
 }
 function outliersRemoved(rows){
   const by = {};
@@ -249,7 +264,8 @@ function initFilters(){
   const sellers = [...new Set(ROWS.map(r=>r.seller_type).filter(Boolean))];
   const ys = years();
   models.forEach(m=>state.models.add(m)); portals.forEach(p=>state.portals.add(p));
-  fuels.forEach(f=>state.fuel.add(f)); sellers.forEach(s=>state.seller.add(s));
+  fuels.forEach(f=>state.fuel.add(f));
+  if(fuels.includes('Benzin')){ state.fuel.clear(); state.fuel.add('Benzin'); } sellers.forEach(s=>state.seller.add(s));
   state.yMin = DEFAULTS.year_min ?? ys[0];
   state.yMax = ys[ys.length-1];
   state.priceMax = DEFAULTS.price_max ?? (Math.ceil(Math.max(...ROWS.map(r=>r.price_eur||0))/1000)*1000 || 100000);
@@ -494,7 +510,7 @@ function renderFacets(rows){
     layout.showlegend = false;
     if(fit){
       layout.annotations.push({x:1,y:1,xref:'paper',yref:'paper',xanchor:'right',yanchor:'top',
-        text:'≈ −'+eur(Math.abs(fit.slope)*10000)+' / 10.000 km', showarrow:false,
+        text:'≈ '+signedEur(fit.slope*10000)+' / 10.000 km', showarrow:false,
         font:{size:10.5,color:'#475467'}, bgcolor:'rgba(255,255,255,.85)', borderpad:3});
     }
     Plotly.react(id, traces, layout, plotConfig());
@@ -632,7 +648,12 @@ function renderKpis(rows){
   const ys = rows.map(r=>r.ez_year).filter(v=>v!=null);
   const perYear = rows.map(r=>{ const a = ageYears(r); return a && r.km!=null ? r.km/a : null; }).filter(v=>v!=null);
   const fits = Object.values(groupBy(rows)).map(list=>ols(list.filter(r=>r.km!=null&&r.price_eur!=null).map(r=>[r.km,r.price_eur]))).filter(Boolean);
-  const slope = fits.length ? fits.reduce((a,f)=>a+f.slope,0)/fits.length : null;
+  const slope = pooledSlope(rows);
+  const modelSlopes = fits.map(f=>f.slope*10000);
+  const slopeHint = slope==null ? 'keine Trendlinie' :
+    'je Modell bereinigt'+(modelSlopes.length>1
+      ? ' · Spanne '+signedEur(Math.min(...modelSlopes))+' … '+signedEur(Math.max(...modelSlopes))
+      : '');
   const dups = src.filter(r=>r.dup_of && !(state.hideDamaged && r.condition==='Beschädigt')).length;
   const damaged = src.filter(r=>r.condition==='Beschädigt' && !(state.hideDup && r.dup_of)).length;
   const hidden = [];
@@ -644,7 +665,7 @@ function renderKpis(rows){
     ['Median km', num(Math.round(median(kms))), 'Spanne '+num(Math.min(...kms))+' – '+num(Math.max(...kms))],
     ['Median Baujahr', median(ys)!=null ? String(Math.round(median(ys))) : '–', 'älter → günstiger'],
     ['km pro Jahr', num(Math.round(median(perYear))), 'Median der Fahrleistung'],
-    ['Preisabschlag je 10.000 km', slope!=null ? '−'+eur(Math.abs(slope)*10000) : '–', 'Steigung der Trendlinie']
+    ['Preisabschlag je 10.000 km', slope!=null ? signedEur(slope*10000) : '–', slopeHint]
   ];
   host.innerHTML = '';
   for(const [label, value, hint] of items){
@@ -672,7 +693,7 @@ function renderStats(rows){
       el('td',{class:'num'},[num(Math.round(median(list.map(r=>r.km))))]),
       el('td',{class:'num'},[median(list.map(r=>r.ez_year))!=null?String(Math.round(median(list.map(r=>r.ez_year)))):'–']),
       el('td',{class:'num'},[num(Math.round(median(kmy)))]),
-      el('td',{class:'num'},[fit?'−'+eur(Math.abs(fit.slope)*10000):'–']),
+      el('td',{class:'num'},[fit?signedEur(fit.slope*10000):'–']),
       el('td',{class:'num'},[fit?pct(fit.r2):'–'])
     ]));
   }
