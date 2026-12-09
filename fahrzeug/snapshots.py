@@ -114,6 +114,7 @@ def _row(**kw) -> dict:
         "ez_month": None,
         "power_kw": None,
         "power_ps": None,
+        "seats": None,
         "fuel": None,
         "gearbox": None,
         "seller": None,
@@ -291,6 +292,7 @@ def parse_file(path: Path, root: Path | None = None) -> list[dict]:
     for row in rows:
         canon = nz.detect_model(" ".join(filter(None, [row["make"], row["model"], row["title"], row["subtitle"]])))
         row["model_group"] = canon or nz.clean(row["title"]) or "unbekannt"
+        row["seats"] = nz.parse_seats(row.get("title"), row.get("subtitle"))
         row["query"] = location or ""
         row["origin"] = origin
     return rows

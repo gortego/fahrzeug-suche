@@ -121,6 +121,26 @@ def parse_power(text: str | None) -> tuple[int | None, int | None]:
     )
 
 
+SEATS_RE = re.compile(
+    r"(?<!\d)([5-9])\s*[-.\s]?\s*(?:Sitz(?:er|e|plätze)?|Si\.)",
+    re.I,
+)
+
+
+def parse_seats(*texts: str | None) -> int | None:
+    """'7-Sitzer' / '7 Sitze' / '7-Si.' -> 7 ; no mention -> None."""
+    for text in texts:
+        s = clean(text)
+        if not s:
+            continue
+        m = SEATS_RE.search(s)
+        if m:
+            value = int(m.group(1))
+            if 5 <= value <= 9:
+                return value
+    return None
+
+
 def parse_fuel(text: str | None) -> str | None:
     s = clean(text).lower()
     if not s:

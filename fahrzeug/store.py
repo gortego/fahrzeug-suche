@@ -22,6 +22,7 @@ FIELDS = [
     "ez_month",
     "power_kw",
     "power_ps",
+    "seats",
     "fuel",
     "gearbox",
     "seller",
@@ -40,7 +41,8 @@ FIELDS = [
     "dup_portals",
 ]
 
-NUMERIC = {"price_eur": float, "km": int, "ez_year": int, "ez_month": int, "power_kw": int, "power_ps": int}
+NUMERIC = {"price_eur": float, "km": int, "ez_year": int, "ez_month": int,
+           "power_kw": int, "power_ps": int, "seats": int}
 
 # A car on two portals almost always has the exact same mileage and a very
 # similar price. The relaxed window only applies when seller or ZIP match,

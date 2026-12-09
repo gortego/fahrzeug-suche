@@ -76,8 +76,17 @@ TEMPLATE = r"""<!doctype html>
   h2 .hint{font-weight:400;color:var(--muted);font-size:13px;margin-left:8px}
   .chart{padding:6px 6px 0}
   .facets{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:12px}
-  .histgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:12px}
-  .histgrid .chart{padding:4px 4px 0}
+  .histgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  @media (max-width:1100px){.histgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media (max-width:720px){.histgrid{grid-template-columns:1fr}}
+  .histcol{padding:12px 12px 8px}
+  .histcol h3{font-size:14px;margin:0 0 6px;font-weight:650;color:var(--ink);
+    display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+  .histcol h3 .sub{font-weight:400;font-size:11.5px;color:var(--muted)}
+  .histname{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;
+    color:#475467;margin:10px 2px 0}
+  .histname .dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto}
+  .histcell{height:190px}
   .facet{padding:10px 8px 0}
   .facet h3{font-size:13.5px;margin:2px 8px 0;font-weight:650}
   .facet .meta{font-size:12px;color:var(--muted);margin:0 8px 2px}
@@ -125,12 +134,8 @@ TEMPLATE = r"""<!doctype html>
   <h2>Pro Modell<span class="hint">Farbe = Erstzulassung</span></h2>
   <section class="facets" id="facets"></section>
 
-  <h2>Verteilungen im Vergleich<span class="hint">Anteil je Modell, gleiche Skala</span></h2>
-  <section class="histgrid" id="histograms">
-    <div class="panel chart"><div id="histPrice" style="height:300px"></div></div>
-    <div class="panel chart"><div id="histKm" style="height:300px"></div></div>
-    <div class="panel chart"><div id="histYear" style="height:300px"></div></div>
-  </section>
+  <h2>Verteilungen je Modell<span class="hint">gleiche Achsen je Kennzahl</span></h2>
+  <section class="histgrid" id="histograms"></section>
 
   <h2>Kennzahlen pro Modell</h2>
   <section class="panel" style="overflow:hidden">
@@ -170,7 +175,8 @@ const pct = n => (n==null||isNaN(n)) ? '–' : n.toFixed(2).replace('.',',');
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const state = {
-  models:new Set(), portals:new Set(), fuel:new Set(), seller:new Set(), source:'online',
+  models:new Set(), portals:new Set(), fuel:new Set(), seller:new Set(),
+  seats:new Set(['7','5']), source:'online',
   yMin:null, yMax:null, priceMax:null, kmMax:null,
   logY:false, trend:true, noOutliers:false, hideDup:true, hideDamaged:true, sort:{key:'price_eur',dir:1}
 };
@@ -222,6 +228,8 @@ function filtered(){
     state.models.has(r.model_group) &&
     state.portals.has(r.portal) &&
     (!r.fuel || state.fuel.has(r.fuel)) &&
+    ((Number(r.seats)===7 && state.seats.has('7')) ||
+     (Number(r.seats)!==7 && state.seats.has('5'))) &&
     (r.seller_type==null || state.seller.has(r.seller_type)) &&
     (r.price_eur!=null && r.price_eur>0 && r.price_eur<=state.priceMax) &&
     (r.km!=null && r.km<=state.kmMax) &&
@@ -252,6 +260,10 @@ function initFilters(){
   box.appendChild(field('Modell', chips(models, state.models, 'model')));
   box.appendChild(field('Portal', chips(portals, state.portals, 'portal')));
   box.appendChild(field('Kraftstoff', chips(fuels, state.fuel, 'fuel')));
+  box.appendChild(field('Sitze', el('div',{},[
+    seatChips(),
+    el('div',{class:'source-hint'},['7-Sitzer = ausgeschrieben · 5-Sitzer = ohne 7-Sitzer-Angabe'])
+  ])));
   box.appendChild(field('Datenquelle', el('div',{},[sourceSwitch(), sourceHint()])));
   box.appendChild(field('Verkäufer', chips(sellers, state.seller, 'seller')));
   box.appendChild(field('Erstzulassung', el('div',{class:'row2'},[
@@ -278,6 +290,16 @@ function chips(values, set, kind){
     const input = el('input',{type:'checkbox', checked:set.has(v), id});
     input.addEventListener('change', ()=>{ input.checked ? set.add(v) : set.delete(v); render(); });
     wrap.appendChild(el('label',{class:'chip', for:id},[input, document.createTextNode(v)]));
+  }
+  return wrap;
+}
+function seatChips(){
+  const wrap = el('div',{class:'chips'});
+  for(const [value,label] of [['7','7-Sitzer'],['5','5-Sitzer']]){
+    const id = 'chk-seats-'+value;
+    const input = el('input',{type:'checkbox', checked:state.seats.has(value), id});
+    input.addEventListener('change', ()=>{ input.checked ? state.seats.add(value) : state.seats.delete(value); render(); });
+    wrap.appendChild(el('label',{class:'chip', for:id},[input, document.createTextNode(label)]));
   }
   return wrap;
 }
@@ -489,40 +511,117 @@ function renderFacets(rows){
   }
 }
 
-function histTrace(list, name, color, key, bin){
+function histRange(groups, key, bin){
+  let lo=null, hi=null;
+  for(const [,list] of groups){
+    for(const r of list){
+      const v=r[key];
+      if(v==null) continue;
+      if(lo===null || v<lo) lo=v;
+      if(hi===null || v>hi) hi=v;
+    }
+  }
+  if(lo===null) return null;
+  const start=Math.floor(lo/bin)*bin;
+  const end=Math.floor(hi/bin)*bin+bin;
+  let ymax=0;
+  for(const [,list] of groups){
+    const xs=list.map(r=>r[key]).filter(v=>v!=null);
+    if(!xs.length) continue;
+    const counts={};
+    for(const v of xs){
+      const i=Math.max(0, Math.floor((v-start)/bin));
+      counts[i]=(counts[i]||0)+1;
+    }
+    for(const n of Object.values(counts)) ymax=Math.max(ymax, n/xs.length*100);
+  }
+  ymax=Math.max(10, Math.ceil(ymax/5)*5);
+  return {start, end, ymax};
+}
+function histTrace(list, color, key, bin, range){
   return {
-    type:'histogram', name,
+    type:'histogram',
     x:list.map(r=>r[key]).filter(v=>v!=null),
-    marker:{color, line:{width:0}}, opacity:.5,
-    histnorm:'percent', xbins:{size:bin},
-    hovertemplate:'%{y:.1f} %<extra>'+name+'</extra>'
+    marker:{color, line:{width:0}},
+    opacity:.9,
+    histnorm:'percent',
+    xbins:{start:range.start, end:range.end, size:bin},
+    hovertemplate:'%{y:.1f} %<extra></extra>',
+    showlegend:false
   };
 }
+const HIST_CONFS = [
+  {key:'price_eur', bin:1000, title:'Preis', fmt:{tickformat:',d', ticksuffix:' €'}, hover:',d'},
+  {key:'km', bin:10000, title:'Kilometerstand', fmt:{tickformat:',d', ticksuffix:' km'}, hover:',d'},
+  {key:'ez_year', bin:1, title:'Erstzulassung', fmt:{tickformat:'d', dtick:1}, hover:'d'}
+];
+const HIST_MODELS = [...new Set(ROWS.map(r=>r.model_group))].sort((a,b)=>a.localeCompare(b,'de'));
+const HIST_INDEX = new Map(HIST_MODELS.map((m,i)=>[m,i]));
+const HIST_COLOR = {};
+HIST_MODELS.forEach((m,i)=>{ HIST_COLOR[m] = PALETTE[i%PALETTE.length]; });
+let histBuilt = false;
+
+function histCellId(model, key){
+  const i = HIST_INDEX.has(model) ? HIST_INDEX.get(model) : -1;
+  return 'histcell-'+key+'-'+i;
+}
+function histLayout(conf, range){
+  const layout = baseLayout();
+  layout.height = 190;
+  layout.margin = {l:44,r:8,t:4,b:30};
+  layout.bargap = .04;
+  layout.showlegend = false;
+  layout.xaxis = Object.assign({
+    title:{text:''}, gridcolor:'#eef1f4', zeroline:false,
+    hoverformat:conf.hover, range:[range.start, range.end]
+  }, conf.fmt);
+  layout.yaxis = {title:{text:''}, ticksuffix:' %', range:[0, range.ymax],
+    gridcolor:'#eef1f4', zeroline:false,
+    dtick: range.ymax<=20 ? 5 : (range.ymax<=50 ? 10 : 20)};
+  return layout;
+}
+function buildHists(){
+  const host = document.getElementById('histograms');
+  host.innerHTML = '';
+  for(const conf of HIST_CONFS){
+    const col = el('div',{class:'panel histcol'});
+    col.appendChild(el('h3',{},[conf.title, el('span',{class:'sub'},['Anteil je Modell in %'])]));
+    for(const model of HIST_MODELS){
+      col.appendChild(el('div',{class:'histitem', 'data-model':model},[
+        el('div',{class:'histname'},[
+          el('span',{class:'dot', style:'background:'+HIST_COLOR[model]}),
+          document.createTextNode(model)
+        ]),
+        el('div',{class:'histcell', id:histCellId(model, conf.key)})
+      ]));
+    }
+    host.appendChild(col);
+  }
+  host.appendChild(el('div',{class:'panel', id:'histEmpty',
+    style:'padding:20px;grid-column:1/-1;display:none'},['Keine Daten in der Auswahl.']));
+  histBuilt = true;
+}
 function renderHists(rows){
-  const groups = Object.entries(groupBy(rows)).sort((a,b)=>a[0].localeCompare(b[0],'de'));
-  const confs = [
-    {id:'histPrice', key:'price_eur', bin:1000, title:'Preis',
-      tick:{tickprefix:'', tickformat:',d', ticksuffix:' €'}, hover:',d', legend:true},
-    {id:'histKm', key:'km', bin:10000, title:'Kilometerstand',
-      tick:{tickformat:',d', ticksuffix:' km'}, hover:',d', legend:false},
-    {id:'histYear', key:'ez_year', bin:1, title:'Erstzulassung',
-      tick:{tickformat:'d', dtick:1}, hover:'d', legend:false}
-  ];
-  for(const c of confs){
-    const traces = groups
-      .map(([model,list],i)=>histTrace(list, model, PALETTE[i%PALETTE.length], c.key, c.bin))
-      .filter(t=>t.x.length);
-    const layout = baseLayout();
-    layout.xaxis = Object.assign({title:{text:c.title,font:{size:12}}, gridcolor:'#eef1f4',
-      zeroline:false, hoverformat:c.hover}, c.tick);
-    layout.yaxis = {title:{text:'Anteil',font:{size:12}}, ticksuffix:' %', rangemode:'tozero',
-      gridcolor:'#eef1f4', zeroline:false};
-    layout.barmode = 'overlay';
-    layout.bargap = 0.02;
-    layout.margin = {l:54,r:12,t:8,b:54};
-    layout.showlegend = c.legend;
-    layout.legend = {orientation:'h', y:-0.34, x:0, font:{size:11}};
-    Plotly.react(c.id, traces, layout, plotConfig());
+  if(!histBuilt) buildHists();
+  const groups = Object.entries(groupBy(rows));
+  const active = new Set(groups.map(g=>g[0]));
+  document.querySelectorAll('#histograms .histcol').forEach(c=>{
+    c.style.display = groups.length ? '' : 'none';
+  });
+  document.getElementById('histEmpty').style.display = groups.length ? 'none' : '';
+  document.querySelectorAll('#histograms .histitem').forEach(item=>{
+    item.style.display = active.has(item.dataset.model) ? '' : 'none';
+  });
+  if(!groups.length) return;
+  for(const conf of HIST_CONFS){
+    const range = histRange(groups, conf.key, conf.bin) || {start:0, end:conf.bin, ymax:10};
+    for(const [model, list] of groups){
+      const cell = document.getElementById(histCellId(model, conf.key));
+      if(!cell) continue;
+      const data = list.some(r=>r[conf.key]!=null)
+        ? [histTrace(list, HIST_COLOR[model], conf.key, conf.bin, range)] : [];
+      Plotly.react(cell, data, histLayout(conf, range), plotConfig());
+    }
   }
 }
 
@@ -600,15 +699,15 @@ function originLabel(r){
 function renderListings(rows){
   const table = document.getElementById('listings');
   const cols = [['Modell','model_group'],['Fahrzeug','title'],['EZ','ez'],['km','km'],['Preis','price_eur'],
-    ['PS','power_ps'],['Kraftstoff','fuel'],['Zustand','condition'],['Bewertung','price_label'],['Anbieter','seller'],
-    ['Quelle','portal'],['Ort','city'],['','url']];
+    ['PS','power_ps'],['Sitze','seats'],['Kraftstoff','fuel'],['Zustand','condition'],['Bewertung','price_label'],
+    ['Anbieter','seller'],['Quelle','portal'],['Ort','city'],['','url']];
   const {key, dir} = state.sort;
   const sorted = [...rows].sort((a,b)=>{
     const av = a[key==='ez'?'ez_year':key], bv = b[key==='ez'?'ez_year':key];
     return (av==null?1:bv==null?-1:(av>bv?1:av<bv?-1:0))*dir;
   });
   table.querySelector('thead').innerHTML = '<tr>'+cols.map(c=>{
-    const numeric = ['km','price_eur','power_ps','ez'].includes(c[1]);
+    const numeric = ['km','price_eur','power_ps','seats','ez'].includes(c[1]);
     return '<th class="'+(numeric?'num':'')+'" data-key="'+c[1]+'">'+c[0]+
       (state.sort.key===c[1] ? (dir>0?' ↑':' ↓') : '')+'</th>';
   }).join('')+'</tr>';
@@ -637,6 +736,7 @@ function renderListings(rows){
       el('td',{class:'num'},[num(r.km)]),
       el('td',{class:'num'},[eur(r.price_eur)]),
       el('td',{class:'num'},[r.power_ps?num(r.power_ps):'–']),
+      el('td',{class:'num'},[r.seats?num(r.seats):'–']),
       el('td',{},[esc(r.fuel||'–')]),
       el('td',{},[conditionTag(r.condition)]),
       el('td',{},[priceTag(r.price_label)]),
@@ -646,7 +746,7 @@ function renderListings(rows){
       el('td',{},[el('a',{href:r.url,target:'_blank',rel:'noopener'},['öffnen'])])
     ]));
   }
-  if(!sorted.length) body.innerHTML = '<tr><td colspan="13" class="empty">Keine Inserate in der Auswahl.</td></tr>';
+  if(!sorted.length) body.innerHTML = '<tr><td colspan="14" class="empty">Keine Inserate in der Auswahl.</td></tr>';
   const hint = document.getElementById('countHint');
   hint.textContent = sorted.length+' von '+ROWS.filter(matchesSource).length+' Inseraten';
 }
@@ -669,7 +769,9 @@ function render(){
 initFilters();
 render();
 window.addEventListener('resize', ()=>{ Plotly.Plots.resize('chartAll');
-  ['histPrice','histKm','histYear'].forEach(id=>{ try{Plotly.Plots.resize(id);}catch(e){} });
+  document.querySelectorAll('#histograms .histcell').forEach(d=>{
+    if(d._fullLayout) try{Plotly.Plots.resize(d);}catch(e){}
+  });
   document.querySelectorAll('#facets div[id^=facet-]').forEach(d=>{ try{Plotly.Plots.resize(d.id);}catch(e){} }); });
 </script>
 </body>
