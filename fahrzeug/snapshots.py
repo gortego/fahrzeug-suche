@@ -3,6 +3,7 @@
 Currently supported:
   * AutoScout24  list pages (server rendered, rich data-* attributes)
   * mobile.de    list pages (server rendered, data-testid based)
+  * Kleinanzeigen list pages (server rendered, data-adid articles)
 
 Everything is stdlib only: MHTML is parsed with :mod:`email`, the cards with
 small regex passes over the article markup.
@@ -11,8 +12,10 @@ small regex passes over the article markup.
 from __future__ import annotations
 
 import email
+import json
 import re
 from datetime import date
+from html import unescape
 from pathlib import Path
 from typing import Iterable
 
@@ -88,9 +91,7 @@ def _attrs(tag: str) -> dict[str, str]:
 
 def _strip_tags(html: str) -> str:
     text = re.sub(r"<[^>]+>", " ", html)
-    text = text.replace("&nbsp;", " ").replace("&euro;", "€").replace("&amp;", "&")
-    text = text.replace("&middot;", "·").replace("&#8364;", "€")
-    return nz.clean(text)
+    return nz.clean(unescape(text))
 
 
 def _month_year(value: str | None) -> tuple[int | None, int | None]:
@@ -263,6 +264,115 @@ def parse_mobile(html: str, source_file: str = "") -> list[dict]:
 
 
 # --------------------------------------------------------------------------- #
+# Kleinanzeigen
+
+
+_BADGE_FUEL = [
+    (r"(?<![a-z])e-?hybrid(?![a-z])|(?<![a-z])gte(?![a-z])|(?<![a-z])phev(?![a-z])", "Hybrid"),
+    (r"(?<![a-z])elektro(?![a-z])|(?<![a-z])e-?up(?![a-z])", "Elektro"),
+    (r"(?<![a-z])(?:tdi|sdi)(?![a-z])", "Diesel"),
+    (r"(?<![a-z])(?:tgi|cng|erdgas)(?![a-z])", "CNG"),
+    (r"(?<![a-z])(?:tsi|fsi|mpi|tsfi)(?![a-z])", "Benzin"),
+]
+
+
+def _fuel_from_badge(text: str) -> str | None:
+    """VW/Seat engine badges state the fuel even when the ad text does not."""
+    low = nz.clean(text).lower()
+    for pattern, fuel in _BADGE_FUEL:
+        if re.search(pattern, low):
+            return fuel
+    return None
+
+
+def parse_kleinanzeigen(html: str, source_file: str = "") -> list[dict]:
+    """Parse a Kleinanzeigen result list (``<ul id="srchrslt-adtable">``).
+
+    The card markup is minimal: title, teaser, price, mileage and first
+    registration are plain text.  The mileage badge is not in parentheses
+    (that is the distance from the search location), so it is matched by a
+    strict ``<number> km`` pattern.
+    """
+    rows: list[dict] = []
+    start = html.find('<ul id="srchrslt-adtable"')
+    segment = html[start : html.find("</ul>", start)] if start >= 0 else html
+
+    for m in re.finditer(r'<article\b([^>]*data-adid="[^"]*"[^>]*)>(.*?)</article>', segment, re.S):
+        body = m.group(2)
+        attrs = _attrs("<article" + m.group(1) + ">")
+        ext_id = attrs.get("data-adid", "").strip()
+        href = attrs.get("data-href", "").strip()
+        if not ext_id or not href:
+            continue
+        url = href if href.startswith("http") else "https://www.kleinanzeigen.de" + href
+
+        ld: dict = {}
+        lm = re.search(r'<script type="application/ld\+json">(.*?)</script>', body, re.S)
+        if lm:
+            try:
+                ld = json.loads(lm.group(1))
+            except json.JSONDecodeError:
+                ld = {}
+
+        title = _first(r"<h3[^>]*>.*?<a[^>]*>(.*?)</a>", body)
+        title = _strip_tags(title) if title else _strip_tags(ld.get("title"))
+        subtitle = _first(r'<p class="[^"]*text-onSurfaceSubdued[^"]*"[^>]*>(.*?)</p>', body)
+        subtitle = _strip_tags(subtitle) if subtitle else _strip_tags(ld.get("description"))
+        description = _strip_tags(ld.get("description"))
+        haystack = " ".join(filter(None, [title, subtitle, description]))
+
+        price_txt = _first(r'<p class="[^"]*text-title3[^"]*text-secondary[^"]*"[^>]*>(.*?)</p>', body)
+        price = nz.parse_price(_strip_tags(price_txt)) if price_txt else None
+
+        location = _first(r"</svg><span>([^<]+)</span>", body)
+        zip_code, city = nz.parse_location(_strip_tags(location) if location else None)
+
+        km = next(
+            (
+                nz.parse_km(text)
+                for text in (_strip_tags(s) for s in re.findall(r"<span[^>]*>([^<]*)</span>", body))
+                if re.fullmatch(r"\d[\d.]*\s*km", text)
+            ),
+            None,
+        )
+        ez_text = next(
+            (text for text in (_strip_tags(s) for s in re.findall(r"<span[^>]*>([^<]*)</span>", body))
+             if text.startswith("EZ ")),
+            None,
+        )
+        ez_year, ez_month = nz.parse_first_registration(ez_text)
+        kw, ps = nz.parse_power(haystack)
+
+        rows.append(
+            _row(
+                portal="Kleinanzeigen",
+                external_id=ext_id,
+                url=url,
+                make="",
+                model="",
+                title=title,
+                subtitle=subtitle,
+                price_eur=price,
+                km=km,
+                ez_year=ez_year,
+                ez_month=ez_month,
+                power_kw=kw,
+                power_ps=ps,
+                seats=nz.parse_seats(title, subtitle, description),
+                fuel=nz.parse_fuel(haystack) or _fuel_from_badge(title + " " + subtitle),
+                gearbox=nz.parse_gearbox(haystack),
+                seller=None,
+                seller_type=None,
+                zip=zip_code,
+                city=city,
+                condition=nz.parse_condition(haystack),
+                source_file=source_file,
+            )
+        )
+    return rows
+
+
+# --------------------------------------------------------------------------- #
 # dispatch
 
 
@@ -286,16 +396,32 @@ def parse_file(path: Path, root: Path | None = None) -> list[dict]:
         rows = parse_as24(html, rel)
     elif portal == "mobile.de":
         rows = parse_mobile(html, rel)
+    elif portal == "Kleinanzeigen":
+        rows = parse_kleinanzeigen(html, rel)
     else:
         rows = []
 
+    kept: list[dict] = []
     for row in rows:
         canon = nz.detect_model(" ".join(filter(None, [row["make"], row["model"], row["title"], row["subtitle"]])))
+        # The keyword search returns a few unrelated cars (e.g. a Golf in the
+        # Touran results). Keep only the tracked models for this portal.
+        if row["portal"] == "Kleinanzeigen" and not canon:
+            continue
+        # Accessories (cargo nets, mats) are posted in the car category too.
+        if (
+            row["portal"] == "Kleinanzeigen"
+            and row.get("price_eur") is not None
+            and row["price_eur"] < 1000
+        ):
+            continue
         row["model_group"] = canon or nz.clean(row["title"]) or "unbekannt"
-        row["seats"] = nz.parse_seats(row.get("title"), row.get("subtitle"))
+        if row.get("seats") is None:
+            row["seats"] = nz.parse_seats(row.get("title"), row.get("subtitle"))
         row["query"] = location or ""
         row["origin"] = origin
-    return rows
+        kept.append(row)
+    return kept
 
 
 def iter_snapshot_files(root: Path) -> Iterable[Path]:

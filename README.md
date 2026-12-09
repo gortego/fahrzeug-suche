@@ -5,8 +5,9 @@ Lokales, offline nutzbares Dashboard für gebrauchte **VW Touran**, **VW Sharan*
 Erstzulassung – gesamt und pro Modell – und listet alle Inserate mit Link zum
 Originalangebot.
 
-Die Daten stammen aus gespeicherten Ergebnis-Listenseiten von **AutoScout24** und
-**mobile.de**. Alles läuft mit der Python-Standardbibliothek; das Ergebnis ist eine
+Die Daten stammen aus gespeicherten Ergebnis-Listenseiten von **AutoScout24**,
+**mobile.de** und **Kleinanzeigen**. Alles läuft mit der
+Python-Standardbibliothek; das Ergebnis ist eine
 einzige, in sich geschlossene `index.html` (Plotly ist eingebettet, funktioniert
 per Doppelklick ohne Server und ohne Internet).
 
@@ -33,7 +34,7 @@ py -m fahrzeug import --dir snapshots\20261207 --data data\listings.csv
 
 | Pfad | Inhalt |
 | --- | --- |
-| `fahrzeug/snapshots.py` | Parser für AutoScout24- und mobile.de-Listenseiten (MHTML/HTML) |
+| `fahrzeug/snapshots.py` | Parser für AutoScout24-, mobile.de- und Kleinanzeigen-Listenseiten (MHTML/HTML) |
 | `fahrzeug/normalize.py` | Deutsche Zahlen/Daten, Modell-Zuordnung, Zustand (Unfall) |
 | `fahrzeug/store.py` | CSV-Speicher, Upsert, Dubletten-Erkennung |
 | `fahrzeug/dashboard.py` | HTML-Vorlage und JavaScript des Dashboards |
@@ -42,6 +43,7 @@ py -m fahrzeug import --dir snapshots\20261207 --data data\listings.csv
 | `snapshots/<datum>/` | gespeicherte Listenseiten (Rohdaten) |
 | `data/listings.csv` | normalisierte Inserate (wird aus den Snapshots erzeugt) |
 | `index.html` | erzeugtes Dashboard (eine Datei, ~5 MB) |
+| `tools/capture_kleinanzeigen.py` | lädt die gefilterten Kleinanzeigen-Seiten als HTML |
 | `tools/probe_mhtml.py` | Debug-Hilfe zum Inspizieren von MHTML-Dateien |
 
 ## Filter und Datenstand
@@ -55,6 +57,9 @@ Die Suche wurde mit folgenden Kriterien gespeichert (siehe `config.json`):
   mobile.de nur mit Koordinaten-Parameter `ll=51.29686,6.84708` zusammen mit
   `zip=40878&rd=150` wirksam)
 - keine beschädigten Fahrzeuge (bei AutoScout24 über `damaged_listing=exclude`)
+- Kleinanzeigen akzeptiert Kilometer- und Erstzulassungsfilter nur über doppelte
+  `attributeMap[...]`-Parameter der Suchanfrage (`...&attributeMap[autos.km_i]=&attributeMap[autos.km_i]=125000`);
+  die Seiten werden daher mit `tools/capture_kleinanzeigen.py` eingesammelt.
 
 Das Dashboard startet mit denselben Grenzen. Über die Filterleiste lassen sich
 Modell, Portal, Kraftstoff, Sitzanzahl, Verkäufertyp, Baujahr, Preis und
@@ -91,6 +96,25 @@ Dashboard blendet beschädigte Fahrzeuge standardmäßig aus; über den Schalter
 **„Unfallwagen ausblenden“** lassen sie sich einblenden und sind dann in der
 Spalte **Zustand** rot markiert. AutoScout24-Seiten enthalten keine beschädigten
 Fahrzeuge, weil der Suchfilter sie bereits ausschließt.
+
+## Kleinanzeigen automatisch einsammeln
+
+Kleinanzeigen lässt sich per einfachem HTTP-Abruf lesen; der Cookie-Dialog
+blockiert nur die Browser-Automatisierung. Das Skript lädt für alle drei Modelle
+die gefilterten Trefferlisten (Kilometer, Erstzulassung, Preis, 150 km um 40878)
+und legt sie samt Quell-URL unter `snapshots/<datum>/` ab:
+
+```powershell
+py tools/capture_kleinanzeigen.py
+# optional: py tools/capture_kleinanzeigen.py --dir snapshots\20261209
+```
+
+Wichtig ist die Sortierung `sortierung:preis` in der URL: Bei der
+Standard-Sortierung rendert der Server nur einen Teil der Trefferliste, mit
+Preissortierung erscheinen alle Karten der Seite. Die Listenseiten enthalten
+Preis, Kilometer, Erstzulassung und Ort; Kraftstoff wird notfalls aus den
+Motorkürzeln (TSI/FSI = Benzin, TDI = Diesel) abgeleitet. Verkäufertyp und
+Leistung stehen dort meist nicht, bleiben also leer.
 
 ## Seiten aus dem Browser einsammeln
 
