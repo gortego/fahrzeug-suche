@@ -441,16 +441,17 @@ function yearTrace(rows){
 }
 function trendTraces(rows){
   const out = [];
-  for(const [model, list] of Object.entries(groupBy(rows))){
+  const groups = Object.entries(groupBy(rows)).sort((a,b)=>b[1].length-a[1].length);
+  groups.forEach(([model, list], i)=>{
     const pts = list.filter(r=>r.km!=null && r.price_eur!=null).map(r=>[r.km, r.price_eur]);
-    const fit = ols(pts); if(!fit) continue;
+    const fit = ols(pts); if(!fit) return;
     const xs = [0, Math.max(...pts.map(p=>p[0]))*1.05];
     out.push({
       type:'scatter', mode:'lines', showlegend:false, hoverinfo:'skip',
       x:xs, y:xs.map(x=>Math.max(0, fit.slope*x+fit.intercept)),
-      line:{color:'#344054', width:1.4, dash:'dot'}, opacity:.75
+      line:{color:PALETTE[i%PALETTE.length], width:2, dash:'dash'}, opacity:.9
     });
-  }
+  });
   return out;
 }
 function groupBy(rows){
@@ -478,6 +479,7 @@ let facetKey = '';
 function renderFacets(rows){
   const host = document.getElementById('facets');
   const groups = Object.entries(groupBy(rows)).sort((a,b)=>b[1].length-a[1].length);
+  const modelColor = new Map(groups.map(([m],i)=>[m, PALETTE[i%PALETTE.length]]));
   const key = groups.map(g=>g[0]).join('|');
   if(key !== facetKey){
     facetKey = key;
@@ -503,7 +505,7 @@ function renderFacets(rows){
       const xs = [0, Math.max(...pts.map(r=>r.km))*1.05];
       traces.push({type:'scatter',mode:'lines',showlegend:false,hoverinfo:'skip',
         x:xs,y:xs.map(x=>Math.max(0,fit.slope*x+fit.intercept)),
-        line:{color:'#101828',width:1.6,dash:'dot'},opacity:.8});
+        line:{color:modelColor.get(model),width:1.8,dash:'dot'},opacity:.9});
     }
     const layout = baseLayout();
     layout.margin = {l:58,r:10,t:8,b:40};
