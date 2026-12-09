@@ -264,7 +264,6 @@ function initFilters(){
     seatChips(),
     el('div',{class:'source-hint'},['7-Sitzer = ausgeschrieben · 5-Sitzer = ohne 7-Sitzer-Angabe'])
   ])));
-  box.appendChild(field('Datenquelle', el('div',{},[sourceSwitch(), sourceHint()])));
   box.appendChild(field('Verkäufer', chips(sellers, state.seller, 'seller')));
   box.appendChild(field('Erstzulassung', el('div',{class:'row2'},[
     select(ys, state.yMin, v=>{state.yMin=v; render();}, 'von'),

@@ -57,10 +57,10 @@ Die Suche wurde mit folgenden Kriterien gespeichert (siehe `config.json`):
 - keine beschädigten Fahrzeuge (bei AutoScout24 über `damaged_listing=exclude`)
 
 Das Dashboard startet mit denselben Grenzen. Über die Filterleiste lassen sich
-Modell, Portal, Kraftstoff, Verkäufertyp, Baujahr, Preis und Kilometerstand frei
-einstellen. Der Umschalter **Lokal / Online** trennt selbst gespeicherte Seiten
-(MHTML) von den automatisch abgerufenen HTML-Snapshots; es wird immer genau eine
-Quelle angezeigt.
+Modell, Portal, Kraftstoff, Sitzanzahl, Verkäufertyp, Baujahr, Preis und
+Kilometerstand frei einstellen. Angezeigt werden ausschließlich die automatisch
+abgerufenen Online-Seiten; lokal gespeicherte MHTML-Seiten werden zwar weiterhin
+importiert, aber nicht mehr in der Ansicht verwendet.
 
 Der Datenstand steht in der Kopfzeile („Datenbank: …“) und im Fußbereich
 („Datenbank zuletzt aktualisiert“ plus Erzeugungszeitpunkt der Ansicht). Beim

@@ -148,7 +148,7 @@ const ROWS = [{"portal": "mobile.de", "external_id": "56895143399104", "url": "h
 const DEFAULTS = {"models": ["VW Touran", "VW Sharan", "Seat Alhambra"], "year_min": 2019, "km_max": 125000, "price_max": 25000, "location": "40878 Ratingen", "radius_km": 150};
 const TODAY = new Date('2026-12-09T00:00:00');
 const DB_UPDATED = "2026-12-08T13:17:29";
-const BUILT_AT = "2026-12-09T08:38:22";
+const BUILT_AT = "2026-12-09T08:44:31";
 const PALETTE = ['#0b6e4f','#1d4ed8','#b45309','#9d174d','#0e7490','#5b21b6','#4d7c0f','#9a3412','#334155','#be123c'];
 const CPAL = {'Guter Preis':'great','Fairer Preis':'fair','Erhöhter Preis':'high'};
 
@@ -255,7 +255,6 @@ function initFilters(){
     seatChips(),
     el('div',{class:'source-hint'},['7-Sitzer = ausgeschrieben · 5-Sitzer = ohne 7-Sitzer-Angabe'])
   ])));
-  box.appendChild(field('Datenquelle', el('div',{},[sourceSwitch(), sourceHint()])));
   box.appendChild(field('Verkäufer', chips(sellers, state.seller, 'seller')));
   box.appendChild(field('Erstzulassung', el('div',{class:'row2'},[
     select(ys, state.yMin, v=>{state.yMin=v; render();}, 'von'),
